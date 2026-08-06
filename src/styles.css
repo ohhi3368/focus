@@ -1,0 +1,685 @@
+/* Implements docs/design-spec.md. Values come from there, not from here. */
+
+:root {
+  --bg: #0a0a0a;
+  --fg: #e8e8e8;
+  --panel-bg: #0f0f0f;
+  --hairline: rgb(232 232 232 / 0.06);
+
+  /* Opacity ladder — the real design system of this app. */
+  --o-focus: 0.1;
+  --o-idle: 0.45;
+  --o-alert: 0.92;
+  --o-ms-idle: 0.22;
+  --o-ms-alert: 0.45;
+  --o-action: 0.55;
+  --o-action-alert: 0.7;
+  --o-hint: 0.15;
+  --o-hint-hover: 0.5;
+  --o-progress: 0.14;
+  --o-muted: 0.35;
+  --o-record-date: 0.45;
+  --o-empty: 0.25;
+
+  /* Motion. The asymmetry is the point: 4.8s out, 0.14s in. */
+  --dur-vanish: 4200ms;
+  --delay-vanish: 600ms;
+  --ease-vanish: cubic-bezier(0.45, 0, 0.55, 0.95);
+  --dur-appear: 140ms;
+  --ease-appear: cubic-bezier(0, 0, 0.2, 1);
+  --dur-ui: 180ms;
+  --dur-panel-in: 220ms;
+  --dur-panel-out: 180ms;
+  --ease-panel: cubic-bezier(0.2, 0, 0, 1);
+
+  --font: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system,
+    Roboto, sans-serif;
+
+  /* SF Pro ships as one variable font and "Expanded Bold" is a named instance
+     at wdth 132 / wght 760, not a separate family — "SF Pro Expanded Bold"
+     does not resolve, and neither does "SF Pro Compressed Bold".
+     `font-variation-settings` is silently ignored for this install (even the
+     wght axis measures identically at 100 and 900), so the width has to be
+     driven through the high-level `font-stretch`, which does reach the axis. */
+  --font-clock: "SF Pro", "SF Pro Display", "Segoe UI Variable Display",
+    system-ui, sans-serif;
+  --clock-stretch: 132%;
+
+  /* Expanded Bold is much wider than the 200-weight it replaced. 16vw is the
+     largest that still fits the worst case — H:MM:SS.mmm lands at ~85vw, just
+     inside the 92vw guard — so no separate shrink rule is needed when a
+     session passes an hour. */
+  --size-clock: clamp(2.5rem, 16vw, 9rem);
+  --gap-clock-action: clamp(1.5rem, 4vh, 3rem);
+  --slot-action: 3.25rem;
+  --hit-min: 44px;
+  --panel-w: min(320px, 82vw);
+  --row-record: 44px;
+
+  color-scheme: dark;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 1px solid rgb(232 232 232 / 0.5);
+  outline-offset: 3px;
+}
+
+/* ── Shell ─────────────────────────────────────────────────────────────── */
+
+#shell {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 92vw;
+}
+
+/* ── Task name ─────────────────────────────────────────────────────────── */
+
+/* Reserved whether or not the field is showing, so the clock never moves. */
+#task-slot {
+  height: 2.5rem;
+  display: flex;
+  align-items: center;
+  margin-bottom: clamp(0.5rem, 2vh, 1.25rem);
+}
+
+#task {
+  width: min(22rem, 80vw);
+  padding: 0.35rem 0;
+  border: none;
+  border-bottom: 1px solid rgb(232 232 232 / 0.1);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: center;
+  opacity: var(--o-action);
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  transition:
+    opacity var(--dur-appear) var(--ease-appear),
+    border-color var(--dur-ui) linear;
+}
+
+#task::placeholder {
+  color: inherit;
+  opacity: 0.45;
+}
+
+#task:hover,
+#task:focus {
+  border-color: rgb(232 232 232 / 0.25);
+  outline: none;
+}
+
+#task:focus {
+  opacity: 0.8;
+}
+
+/* Only before starting. The name is fixed for the life of a session. */
+[data-state="running"] #task,
+[data-state="paused"] #task,
+[data-view="result"] #task {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ── Clock ─────────────────────────────────────────────────────────────── */
+
+#clock-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Centred on the clock but sized independently of it — inheriting the clock's
+   width would fold the sentence onto three lines. */
+#result {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(34rem, 88vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-appear) var(--ease-appear);
+}
+
+/* Big enough to be the thing you see, small enough to leave the sentence
+   room — the running clock's 16vw would swallow the caption. */
+#result-time {
+  font-size: clamp(2.25rem, 12vw, 6.5rem);
+}
+
+#result-caption {
+  font-size: clamp(0.875rem, 2.6vw, 1.25rem);
+  font-weight: 400;
+  line-height: 1.5;
+  opacity: 0.75;
+  text-wrap: balance;
+}
+
+/* Visible only to screen readers: carries the spoken sentence, since the
+   digits above read as a clock time rather than a duration. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-view="result"] #result {
+  opacity: var(--o-alert);
+}
+
+/* The sentence already states the duration; two of them would compete. */
+[data-view="result"] #clock,
+[data-view="result"] #clock-ms {
+  opacity: 0;
+}
+
+/* One typeface definition, two sizes — the result is meant to read as the
+   same instrument, just at rest. */
+#clock,
+#result-time {
+  font-family: var(--font-clock);
+  font-weight: 700;
+  font-stretch: var(--clock-stretch);
+  letter-spacing: -0.005em;
+  line-height: 1;
+  white-space: nowrap;
+
+  /* Without fixed-width digits the numbers jitter sideways every tick, and
+     that motion is the single strongest eye magnet on an otherwise still
+     screen. Non-negotiable. */
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+#clock {
+  font-size: var(--size-clock);
+  opacity: var(--o-idle);
+  transition: opacity var(--dur-appear) var(--ease-appear);
+}
+
+#clock-ms {
+  font-size: 0.32em;
+  opacity: var(--o-ms-idle);
+  transition: opacity var(--dur-appear) var(--ease-appear);
+}
+
+[data-state="running"] #clock {
+  opacity: var(--o-focus);
+  transition: opacity var(--dur-vanish) var(--ease-vanish) var(--delay-vanish);
+}
+
+/* Hidden by opacity only. Collapsing the width would slide the whole clock
+   sideways — layout shift is the one thing this screen must never do. */
+[data-state="running"] #clock-ms {
+  opacity: 0;
+  transition: opacity var(--dur-vanish) var(--ease-vanish) var(--delay-vanish);
+}
+
+/* An automatic resume has already waited 5 seconds; no extra delay needed. */
+[data-state="running"][data-resume="auto"] #clock,
+[data-state="running"][data-resume="auto"] #clock-ms {
+  transition-delay: 0ms;
+}
+
+[data-state="paused"] #clock {
+  opacity: var(--o-alert);
+}
+
+[data-state="paused"] #clock-ms {
+  opacity: var(--o-ms-alert);
+}
+
+/* ── Resume countdown ──────────────────────────────────────────────────── */
+
+#progress-track {
+  width: 40%;
+  height: 1px;
+  margin-top: 0.75rem;
+  opacity: 0;
+  transition: opacity var(--dur-appear) var(--ease-appear);
+}
+
+[data-state="paused"] #progress-track {
+  opacity: var(--o-progress);
+}
+
+/* Auto-resume is suspended while the panel is open, so showing a countdown
+   would be a lie. */
+[data-panel="open"] #progress-track {
+  opacity: 0;
+}
+
+#progress-fill {
+  height: 100%;
+  background: var(--fg);
+  transform: scaleX(0);
+  transform-origin: center;
+}
+
+/* ── Action button ─────────────────────────────────────────────────────── */
+
+/* Fixed height so swapping 시작 for 종료 never nudges the clock vertically.
+   Three fixed-width columns with an empty one on the left: the lock can come
+   and go on the right without ever moving the centre button. */
+#action-slot {
+  height: var(--slot-action);
+  margin-top: var(--gap-clock-action);
+  display: grid;
+  grid-template-columns: var(--hit-min) auto var(--hit-min);
+  align-items: center;
+  justify-items: center;
+  gap: 0.5rem;
+}
+
+#action {
+  grid-column: 2;
+}
+
+#lock {
+  grid-column: 3;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-appear) var(--ease-appear);
+}
+
+#lock svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+#lock .shackle,
+#lock .body {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* Filled body reads as "shut" at a glance, with no second icon to learn. */
+#lock[aria-pressed="true"] .body {
+  fill: var(--fg);
+}
+
+/* Only offered while paused — there is nothing to hold open otherwise. */
+[data-state="paused"] #lock {
+  opacity: var(--o-hint-hover);
+  pointer-events: auto;
+}
+
+[data-state="paused"] #lock[aria-pressed="true"] {
+  opacity: var(--o-action-alert);
+}
+
+[data-state="paused"] #lock:hover {
+  opacity: 0.85;
+}
+
+#action {
+  padding: 0.5rem 1.5rem;
+  font-size: 0.9375rem;
+  border: 1px solid rgb(232 232 232 / 0.18);
+  border-radius: 2px;
+  opacity: var(--o-action);
+  transition:
+    opacity var(--dur-appear) var(--ease-appear),
+    border-color var(--dur-ui) linear,
+    transform 80ms linear;
+}
+
+#action:hover {
+  border-color: rgb(232 232 232 / 0.35);
+  opacity: 0.7;
+}
+
+#action:active {
+  transform: scale(0.98);
+}
+
+[data-state="paused"] #action {
+  opacity: var(--o-action-alert);
+}
+
+[data-state="paused"] #action:hover {
+  opacity: 0.85;
+}
+
+/* Only reachable when the backend handshake failed. */
+#action:disabled {
+  cursor: default;
+  border-color: rgb(232 232 232 / 0.1);
+  opacity: 0.4;
+}
+
+[data-state="running"] #action {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-ui) var(--ease-vanish);
+}
+
+/* ── Hamburger ─────────────────────────────────────────────────────────── */
+
+#hamburger {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: var(--o-hint);
+  transition: opacity var(--dur-ui) linear;
+}
+
+#hamburger:hover,
+#hamburger:focus-visible {
+  opacity: var(--o-hint-hover);
+}
+
+/* Three bars at 1.5px: a single physical pixel renders soft on non-HiDPI. */
+.bars,
+.bars::before,
+.bars::after {
+  display: block;
+  width: 18px;
+  height: 1.5px;
+  background: var(--fg);
+}
+
+.bars {
+  position: relative;
+}
+
+.bars::before,
+.bars::after {
+  content: "";
+  position: absolute;
+  left: 0;
+}
+
+.bars::before {
+  top: -6px;
+}
+
+.bars::after {
+  top: 6px;
+}
+
+[data-state="running"] #hamburger {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ── Panel ─────────────────────────────────────────────────────────────── */
+
+#panel {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--panel-w);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-bg);
+  border-left: 1px solid var(--hairline);
+
+  visibility: hidden;
+  transform: translateX(100%);
+  transition:
+    transform var(--dur-panel-out) var(--ease-panel),
+    visibility 0s linear var(--dur-panel-out);
+}
+
+[data-panel="open"] #panel {
+  visibility: visible;
+  transform: translateX(0);
+  transition:
+    transform var(--dur-panel-in) var(--ease-panel),
+    visibility 0s;
+}
+
+.tabs {
+  display: flex;
+  gap: 1.5rem;
+  padding: 1.25rem 1.25rem 0;
+}
+
+.tab {
+  position: relative;
+  padding-bottom: 6px;
+  font-size: 0.8125rem;
+  opacity: var(--o-muted);
+  transition: opacity var(--dur-ui) linear;
+}
+
+.tab:hover {
+  opacity: 0.6;
+}
+
+.tab.is-active {
+  opacity: 0.9;
+}
+
+.tab.is-active::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 1px;
+  background: var(--fg);
+  opacity: 0.6;
+}
+
+.tabpanel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1.25rem;
+}
+
+/* A visible scrollbar in a 320px-wide dark panel is pure noise. */
+.tabpanel::-webkit-scrollbar {
+  width: 0;
+}
+
+.empty {
+  margin-top: 2rem;
+  text-align: center;
+  font-size: 0.875rem;
+  opacity: var(--o-empty);
+}
+
+/* ── Records ───────────────────────────────────────────────────────────── */
+
+/* The one place in the app that is meant to be read rather than ignored, so
+   it gets the brightest text in the panel. */
+.totals {
+  display: flex;
+  gap: 1.5rem;
+  padding-bottom: 0.875rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.total {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.total span {
+  font-size: 0.6875rem;
+  opacity: var(--o-record-date);
+}
+
+.total b {
+  font-size: 1rem;
+  font-weight: 500;
+  opacity: 0.9;
+  font-variant-numeric: tabular-nums;
+}
+
+.record {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: var(--row-record);
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.record:last-child {
+  border-bottom: none;
+}
+
+.record .meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* Without this a long task name refuses to shrink and pushes the duration
+     out of the panel instead of ellipsising. */
+  min-width: 0;
+}
+
+.record .task {
+  font-size: 0.8125rem;
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record .when {
+  font-size: 0.75rem;
+  opacity: var(--o-record-date);
+}
+
+.record .dur {
+  flex: none;
+}
+
+.record .dur {
+  font-size: 0.875rem;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Current session summary ───────────────────────────────────────────── */
+
+#current-summary .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: var(--row-record);
+  border-bottom: 1px solid var(--hairline);
+}
+
+#current-summary .row:last-child {
+  border-bottom: none;
+}
+
+#current-summary dt {
+  font-size: 0.75rem;
+  opacity: var(--o-record-date);
+}
+
+#current-summary dd {
+  font-size: 0.875rem;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-foot {
+  padding: 1.25rem;
+  border-top: 1px solid var(--hairline);
+}
+
+#quit {
+  font-size: 0.8125rem;
+  opacity: var(--o-muted);
+  transition: opacity var(--dur-ui) linear;
+}
+
+#quit:hover {
+  opacity: 0.6;
+}
+
+/* Nothing to quit on mobile; hide the footer rather than offer a dead button. */
+[data-platform="mobile"] .panel-foot {
+  display: none;
+}
+
+/* ── Reduced motion ────────────────────────────────────────────────────── */
+
+/* Target opacities stay exactly as they are — removing the fade would remove
+   the app's reason to exist. Only the speed of getting there changes. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-vanish: 200ms;
+    --delay-vanish: 0ms;
+    --dur-appear: 0ms;
+    --dur-ui: 0ms;
+    --dur-panel-in: 0ms;
+    --dur-panel-out: 0ms;
+  }
+}

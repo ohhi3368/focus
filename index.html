@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Focus</title>
+  </head>
+  <body>
+    <!-- Frameless window with no titlebar, so the whole surface is the drag
+         handle. "deep" extends that to descendants; Tauri still excludes
+         buttons and other clickable elements automatically, so the 시작 /
+         종료 buttons and the panel controls keep their own clicks. -->
+    <main id="shell" data-tauri-drag-region="deep">
+      <div id="stage">
+        <!-- Fixed-height slot: the field is only offered before starting, and
+             its coming and going must not move the clock. -->
+        <div id="task-slot">
+          <input
+            id="task"
+            type="text"
+            maxlength="64"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="무엇에 집중하나요?"
+            aria-label="집중 작업 이름"
+          />
+        </div>
+
+        <div id="clock-wrap">
+          <div
+            id="clock"
+            role="timer"
+            aria-live="off"
+            aria-label="집중 시간 0초"
+          ><span id="clock-main">00:00</span><span id="clock-ms">.000</span></div>
+
+          <!-- Overlays the clock rather than displacing it. The two visible
+               spans are aria-hidden and the full sentence is carried by the
+               screen-reader copy, so "2:08:01" is never read out as a clock
+               time and nothing is announced twice. -->
+          <p id="result" role="status">
+            <span id="result-time" aria-hidden="true"></span>
+            <span id="result-caption" aria-hidden="true"></span>
+            <span id="result-sr" class="sr-only"></span>
+          </p>
+        </div>
+
+        <!-- Always present. Width/height never change; only opacity and
+             scaleX. See docs/design-spec.md "절대로 흔들리면 안 되는 것". -->
+        <div id="progress-track" aria-hidden="true">
+          <div id="progress-fill"></div>
+        </div>
+
+        <!-- The lock sits absolutely inside the slot so its appearance never
+             nudges the 종료 button off centre. -->
+        <div id="action-slot">
+          <button id="action" type="button">시작</button>
+          <button
+            id="lock"
+            type="button"
+            aria-label="일시정지 고정"
+            aria-pressed="false"
+            title="일시정지 고정 — 자동 재개를 막습니다"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+              <!-- Shackle: swings closed when the pause is pinned. -->
+              <path class="shackle" d="M6.5 9V6.5a3.5 3.5 0 0 1 7 0V9" />
+              <rect class="body" x="4.5" y="9" width="11" height="8" rx="1.5" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <button
+        id="hamburger"
+        type="button"
+        aria-label="메뉴"
+        aria-expanded="false"
+        aria-controls="panel"
+      >
+        <span class="bars" aria-hidden="true"></span>
+      </button>
+
+      <!-- Kept in the DOM rather than [hidden] so it can slide; visibility is
+           toggled in CSS after the transition finishes. -->
+      <aside id="panel" role="dialog" aria-modal="true" aria-label="메뉴">
+        <div class="tabs" role="tablist">
+          <button
+            class="tab is-active"
+            role="tab"
+            id="tab-focus"
+            aria-selected="true"
+            aria-controls="tabpanel-focus"
+            type="button"
+          >집중</button>
+          <button
+            class="tab"
+            role="tab"
+            id="tab-records"
+            aria-selected="false"
+            aria-controls="tabpanel-records"
+            type="button"
+          >기록</button>
+        </div>
+
+        <section
+          class="tabpanel is-active"
+          role="tabpanel"
+          id="tabpanel-focus"
+          aria-labelledby="tab-focus"
+        >
+          <dl id="current-summary"></dl>
+        </section>
+
+        <section
+          class="tabpanel"
+          role="tabpanel"
+          id="tabpanel-records"
+          aria-labelledby="tab-records"
+          hidden
+        >
+          <div id="records"></div>
+        </section>
+
+        <footer class="panel-foot">
+          <button id="quit" type="button">앱 종료</button>
+        </footer>
+      </aside>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
